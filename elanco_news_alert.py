@@ -613,13 +613,22 @@ def _extract_dateline_byline(html: str) -> str:
     return _clean_reporter_text(m.group(1)) if m else ""
 
 
+# 작성자를 담는 meta 태그 이름. 2026-12 추가: 포쓰저널(4th.kr) 등 엔디소프트 CMS 언론사는
+# name="author"가 없고 og:article:author / dable:author에만 '성은숙 기자'처럼 넣는다.
+META_AUTHOR_KEYS = ("author", "og:article:author", "article:author", "dable:author", "twitter:creator")
+
+
 def _extract_meta_author(html: str) -> str:
-    m = re.search(
-        r'<meta[^>]+name=["\']author["\'][^>]*content=["\']([^"\']{1,30})["\']',
-        html,
-        re.I,
-    )
-    return _clean_reporter_text(m.group(1)) if m else ""
+    for tag in re.findall(r"<meta\b[^>]*>", html, re.I):
+        key_m = re.search(r'(?:name|property)\s*=\s*["\']([^"\']+)["\']', tag, re.I)
+        if not key_m or key_m.group(1).strip().lower() not in META_AUTHOR_KEYS:
+            continue
+        content_m = re.search(r'content\s*=\s*["\']([^"\']{1,30})["\']', tag, re.I)
+        if content_m:
+            name = _clean_reporter_text(content_m.group(1))
+            if name:
+                return name
+    return ""
 
 
 def _extract_cms_byline(html: str) -> str:
@@ -634,7 +643,8 @@ def _extract_cms_byline(html: str) -> str:
 def _extract_loose_byline(html: str) -> str:
     """최후의 수단. 사진 캡션을 뺀 기사 본문에서만 'OOO 기자'를 찾는다."""
     text = _article_body_text(html)
-    for m in re.finditer(r"([가-힣]{2,4})\s*기자(?!단|회|실|들)", text):
+    # '기자명' 라벨 제외: 제목 끝 단어 + '기자명'(예: '출점 경쟁 기자명 성은숙 기자')이 걸리는 것 방지
+    for m in re.finditer(r"([가-힣]{2,4})\s*기자(?!단|회|실|들|명)", text):
         if is_plausible_reporter_name(m.group(1)):
             return m.group(1).strip()
     return ""
